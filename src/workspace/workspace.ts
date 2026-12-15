@@ -15,6 +15,8 @@ export interface Workspace {
   builds: Build[]
   dark: boolean
   hand: 5 | 6
+  /** Optional reusable package snapshots; included in workspace backups. */
+  packages?: Deck[]
 }
 export type StoragePort = Pick<Storage, 'getItem' | 'setItem'>
 export type LoadResult = { workspace: Workspace; problem: string | null }
@@ -73,6 +75,20 @@ export function validateWorkspace(value: unknown): string[] {
     for (const field of ['deck','original','baseline'] as const) {
       if (field !== 'deck' && build[field] === null) continue
       errors.push(...validateDeck(build[field]).map(e => `Build ${i+1} ${field}: ${e}`))
+    }
+  }
+  if (value.packages !== undefined) {
+    if (!Array.isArray(value.packages)) errors.push('Packages must be an array')
+    else {
+      const names = new Set<string>()
+      for (const [i, pack] of value.packages.entries()) {
+        errors.push(...validateDeck(pack).map(e => `Package ${i+1}: ${e}`))
+        if (record(pack) && typeof pack.name === 'string') {
+          const key = pack.name.trim().toLowerCase()
+          if (names.has(key)) errors.push('Duplicate package name')
+          names.add(key)
+        }
+      }
     }
   }
   if (typeof value.activeId !== 'number' || !ids.has(value.activeId)) errors.push('Active build is missing')

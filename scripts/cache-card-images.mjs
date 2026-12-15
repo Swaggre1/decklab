@@ -5,8 +5,20 @@ const args = process.argv.slice(2).map(x=>x.trim().toLowerCase()).filter(Boolean
 async function main(){
   if(!args.length) throw new Error('Specify card names, search terms or passcodes; e.g. node scripts/cache-card-images.mjs Droll Fuwalos')
   const {data} = JSON.parse(await readFile(snapshot,'utf8'))
-  const cards = data.filter(c=>args.some(q=>String(c.id)===q||c.name.toLowerCase().includes(q)))
-  if(!cards.length||cards.length>24)throw new Error(`Matched ${cards.length} cards. Choose between 1 and 24 cards per run.`)
+  const isList = process.argv[2] === '--list'
+  let cards
+  if (isList) {
+    if (process.argv.length !== 4) throw new Error('Usage: node scripts/cache-card-images.mjs --list <file>')
+    const lines = (await readFile(process.argv[3],'utf8')).replace(/^\uFEFF/,'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
+    if (!lines.length || lines.some(x=>!/^\d+$/.test(x)||!Number.isSafeInteger(Number(x))||Number(x)<=0)) throw new Error('Expected one positive numeric card ID per line.')
+    const ids = new Set(lines.map(Number))
+    cards = data.filter(c=>ids.has(c.id))
+    if (cards.length !== ids.size) throw new Error('Artwork list includes IDs absent from the local database.')
+  } else {
+    cards = data.filter(c=>args.some(q=>String(c.id)===q||c.name.toLowerCase().includes(q)))
+  }
+  const limit = isList ? 75 : 24
+  if(!cards.length||cards.length>limit)throw new Error(`Matched ${cards.length} cards. Choose between 1 and ${limit} cards per run.`)
   await mkdir(root,{recursive:true})
   let failures=0
   for(const c of cards){
@@ -15,6 +27,7 @@ async function main(){
     try {await readFile(destination);console.log(`Cached: ${c.name}`);continue}catch(e){if(e.code!=='ENOENT')throw e}
     try{
       const response=await fetch(`https://images.ygoprodeck.com/images/cards_small/${c.id}.jpg`,{signal:AbortSignal.timeout(30000)})
+      if(response.status===429||response.status===403){failures++;console.warn(`Provider returned HTTP ${response.status}; stopping this batch. Respect provider limits.`);break}
       if(!response.ok)throw new Error(`HTTP ${response.status}`)
       const bytes=new Uint8Array(await response.arrayBuffer())
       if(bytes.length<4||bytes[0]!==255||bytes[1]!==216)throw new Error('Response is not a JPEG')

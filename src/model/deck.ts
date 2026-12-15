@@ -1,3 +1,5 @@
+import { validateStrategy } from '../strategy/model'
+import type { Strategy } from '../strategy/model'
 /** Versioned, JSON-serializable data model. Null means not assigned. */
 export const SCHEMA_VERSION = 1 as const
 export const ROLES = [
@@ -44,6 +46,8 @@ export interface Deck {
   groupConstraints: GroupConstraint[]
   /** Optional for backwards compatibility with original v1 files. */
   extraDeck?: ExtraDeckCard[]
+  /** Explicit deck-specific rules and matchup overrides, optional for older files. */
+  strategy?: Strategy
 }
 
 /** Defaults are deliberately unclassified rather than strategically neutral. */
@@ -144,6 +148,7 @@ export function validateDeck(value: unknown): string[] {
       if (total > 15) errors.push('Extra Deck exceeds 15 cards')
     }
   }
+  if (value.strategy !== undefined) errors.push(...validateStrategy(value.strategy))
   const groups = new Set<string>()
   if (!Array.isArray(value.groupConstraints)) errors.push('Group constraints must be an array')
   else value.groupConstraints.forEach((group: unknown, index: number) => {
