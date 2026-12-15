@@ -47,7 +47,7 @@ export function selectBuild(w: Workspace, buildId: number): Workspace {
 }
 export function deleteActive(w: Workspace): Workspace {
   const builds = w.builds.filter(b => b.id !== w.activeId)
-  if (!builds.length) return addBuild({ ...w, builds }, createDeck())
+  if (!builds.length) return updateActive(w, { deck: createDeck(), original: null, baseline: null })
   return { ...w, builds, activeId: builds[0].id }
 }
 export function captureBaseline(w: Workspace): Workspace {

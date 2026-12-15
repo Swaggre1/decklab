@@ -32,9 +32,13 @@ describe('local workspaces', () => {
     expect(activeBuild(copy).baseline).not.toBe(b.baseline)
     expect(activeBuild(restoreOriginal(copy)).deck.cards[0].quantity).toBe(2)
   })
-  it('keeps at least one build and never reuses an ID after deletion', () => {
+  it('resets the final build in place without allocating more IDs', () => {
     const w = deleteActive(createWorkspace())
-    expect(w.builds).toHaveLength(1); expect(w.activeId).toBe(2)
+    expect(w.builds).toHaveLength(1); expect(w.activeId).toBe(1)
+    expect(deleteActive(w)).toEqual(w); expect(w.nextId).toBe(2)
+    const last = deleteActive(deleteActive(selectBuild(imported(),1)))
+    expect(last.activeId).toBe(2); expect(last.nextId).toBe(3)
+    expect(activeBuild(last).original).toBeNull(); expect(activeBuild(last).deck.cards).toEqual([])
     expect(activeBuild(deleteActive(imported())).id).toBe(1)
     expect(() => selectBuild(w,99)).toThrow()
   })
