@@ -31,6 +31,7 @@ export function structuralViolations(deck:Deck,minSize:number,maxSize:number):st
   const n=deckSize(deck)
   if(n<minSize||n>maxSize) errors.push(`Deck size ${n} outside ${minSize}–${maxSize}`)
   for(const c of deck.cards){
+    if(c.quantity>0 && deck.extraDeck?.some(extra=>extra.name.trim().toLowerCase()===c.name.trim().toLowerCase())) errors.push(`${c.name}: also present in Extra Deck`)
     if(c.quantity<c.minCopies||c.quantity>c.maxCopies) errors.push(`${c.name}: outside copy bounds`)
     if(c.requiredInDeck!==null&&c.quantity<c.requiredInDeck) errors.push(`${c.name}: fewer copies than required in deck`)
   }

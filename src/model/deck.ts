@@ -32,11 +32,18 @@ export interface GroupConstraint {
   minDistinctNames: number
 }
 
+export interface ExtraDeckCard {
+  name: string
+  quantity: number
+}
+
 export interface Deck {
   schemaVersion: typeof SCHEMA_VERSION
   name: string
   cards: CardAssignment[]
   groupConstraints: GroupConstraint[]
+  /** Optional for backwards compatibility with original v1 files. */
+  extraDeck?: ExtraDeckCard[]
 }
 
 /** Defaults are deliberately unclassified rather than strategically neutral. */
@@ -52,6 +59,10 @@ export function createCard(name: string, quantity = 1): CardAssignment {
 
 export function createDeck(name = 'Untitled deck'): Deck {
   return { schemaVersion: SCHEMA_VERSION, name, cards: [], groupConstraints: [] }
+}
+
+export function extraDeckSize(deck: Deck): number {
+  return (deck.extraDeck ?? []).reduce((sum, card) => sum + card.quantity, 0)
 }
 
 export function deckSize(deck: Deck): number {
@@ -115,6 +126,24 @@ export function validateDeck(value: unknown): string[] {
     if (typeof card.reasoning !== 'string') fail('reasoning must be text')
     if (!oneOf(card.reviewStatus, ['unreviewed', 'provisional', 'reviewed'])) fail('invalid reviewStatus')
   })
+  if (value.extraDeck !== undefined) {
+    if (!Array.isArray(value.extraDeck)) errors.push('Extra Deck must be an array')
+    else {
+      let total = 0
+      const extraNames = new Set<string>()
+      value.extraDeck.forEach((card: unknown, index: number) => {
+        if (!record(card) || !nonempty(card.name) || !integer(card.quantity, 3) || card.quantity === 0) {
+          errors.push(`Extra Deck card ${index + 1}: invalid name or quantity`); return
+        }
+        const key = card.name.trim().toLowerCase()
+        if (extraNames.has(key)) errors.push(`Extra Deck card ${index + 1}: duplicate name`)
+        if (Array.isArray(value.cards) && value.cards.some(c => record(c) && typeof c.name === 'string' && c.name.trim().toLowerCase() === key && typeof c.quantity === 'number' && c.quantity > 0)) errors.push(`Extra Deck card ${index + 1}: also present in Main Deck`)
+        extraNames.add(key)
+        total += card.quantity
+      })
+      if (total > 15) errors.push('Extra Deck exceeds 15 cards')
+    }
+  }
   const groups = new Set<string>()
   if (!Array.isArray(value.groupConstraints)) errors.push('Group constraints must be an array')
   else value.groupConstraints.forEach((group: unknown, index: number) => {

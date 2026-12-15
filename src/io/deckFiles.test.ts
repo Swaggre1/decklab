@@ -17,10 +17,11 @@ describe('deck file import/export', () => {
     expect(importDeckText('1 A\n2 a').deck.cards).toEqual([createCard('A',3)])
     expect(() => importDeckText('2 A\n2 a')).toThrow(/more than 3/)
   })
-  it('excludes Extra and Side Deck sections with a warning', () => {
+  it('preserves Extra Deck and excludes Side Deck with a warning', () => {
     const result = importDeckText('Main Deck (3)\n3 A\nExtra Deck:\n1 B\n[Side Deck]\n2 C')
     expect(result.deck.cards).toEqual([createCard('A',3)])
-    expect(result.warnings.join(' ')).toContain('Ignored 2')
+    expect(result.deck.extraDeck).toEqual([{name:'B',quantity:1}])
+    expect(result.warnings.join(' ')).toContain('Ignored 1')
   })
   it('reports malformed lines rather than returning a partially imported deck', () => {
     for (const bad of ['4 A','0 A','A','1.5 A','1 12345678','2','']) expect(() => importDeckText(bad)).toThrow()
