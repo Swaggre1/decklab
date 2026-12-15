@@ -11,10 +11,11 @@ import type { Workspace } from './workspace/workspace'
 import { Analytics } from './workspace/Analytics'
 import { Optimization } from './workspace/Optimization'
 import { Disclosure, GuideText } from './workspace/Guide'
+import { VisualBuilder } from './library/VisualBuilder'
 import './App.css'
 
-type Tab = 'overview' | 'assignments' | 'reliability' | 'quality' | 'optimization'
-const tabNames: Record<Tab,string> = {assignments:'Deck builder',overview:'Overview',reliability:'Consistency',quality:'Hand quality',optimization:'Optimizer'}
+type Tab = 'visual' | 'overview' | 'assignments' | 'reliability' | 'quality' | 'optimization'
+const tabNames: Record<Tab,string> = {visual:'Deck builder',assignments:'Card assignments',overview:'Overview',reliability:'Consistency',quality:'Hand quality',optimization:'Optimizer'}
 const weights = Array.from({ length: 11 }, (_, i) => i / 2)
 const counts = [0, 1, 2, 3]
 const human = (s: string) => s.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
@@ -26,6 +27,7 @@ function NumberSelect({ value, options, onChange, unknown = false, label }: { va
   </select>
 }
 const tabGuide: Record<Tab,string> = {
+  visual:'Build your deck directly from the card library. The same saved deck powers all analytical tools.',
   assignments:'Import a list, then tell DeckLab what each card does. The analysis uses these assignments, not card text.',
   overview:'Check the main probabilities and compare changes against your baseline.',
   reliability:'Find out how often you open starters, draw bricks or lose required deck targets.',
@@ -68,7 +70,7 @@ function App() {
   function setDeck(update: (previous: Deck) => Deck) { commit(updateActive(workspace, { deck: update(deck) })) }
   function setHand(h: 5 | 6) { commit({ ...workspace, hand: h }) }
   function setDark(value: boolean) { commit({ ...workspace, dark: value }) }
-  const [tab, setTab] = useState<Tab>('assignments')
+  const [tab, setTab] = useState<Tab>('visual')
   const [selected, setSelected] = useState(0)
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
@@ -144,9 +146,9 @@ function App() {
   return <div className={`shell ${dark ? 'dark' : 'light'}`}>
     <aside className="sidebar"><div className="brand"><span className="brand-mark">D</span><div>DeckLab<small>DECK ANALYTICS</small></div></div>
       <div className="nav-label">WORKSPACE</div>
-      <nav><button className={tab === 'assignments' ? 'active' : ''} onClick={() => setTab('assignments')}>Deck builder</button><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>Overview</button></nav>
+      <nav><button className={tab === 'visual' ? 'active' : ''} onClick={() => setTab('visual')}>Deck builder</button><button className={tab === 'assignments' ? 'active' : ''} onClick={() => setTab('assignments')}>Card assignments</button><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>Overview</button></nav>
       <div className="nav-label">ANALYSIS</div><nav><button className={tab === 'reliability' ? 'active' : ''} onClick={() => setTab('reliability')}>Consistency</button><button className={tab === 'quality' ? 'active' : ''} onClick={() => setTab('quality')}>Hand quality</button></nav><div className="nav-label">OPTIMIZE</div><nav><button className={tab === 'optimization' ? 'active' : ''} onClick={() => setTab('optimization')}>Optimizer</button></nav>
-      <div className="side-bottom"><span className="status-dot"/> {saved ? 'Local workspace' : 'Unsaved changes'} <small>Usability 09 · v0.5</small><button className="quiet" onClick={() => setDark(!dark)}>{dark ? 'Light theme' : 'Dark theme'}</button></div>
+      <div className="side-bottom"><span className="status-dot"/> {saved ? 'Local workspace' : 'Unsaved changes'} <small>Visual preview 11 · v0.7</small><button className="quiet" onClick={() => setDark(!dark)}>{dark ? 'Light theme' : 'Dark theme'}</button></div>
     </aside>
     <main>
       <header className="topbar"><div><span className="eyebrow">CURRENT WORKSPACE</span><h1>{tabNames[tab]}</h1><p className="page-description">{tabGuide[tab]}</p></div><div className="actions"><button onClick={() => save(false)}>Export list</button><button className="primary" onClick={() => save(true)}>Export annotated</button></div></header>
@@ -156,7 +158,7 @@ function App() {
       {message && <div className="notice" role="status">{message}<button onClick={() => setMessage('')} aria-label="Dismiss message">×</button></div>}
       {(error || errors.length > 0) && <div className="notice error" role="alert"><div>{error && <p>{error}</p>}{errors.map((err,i) => <p key={i}>{err}</p>)}</div>{error && <button onClick={() => setError('')} aria-label="Dismiss error">×</button>}</div>}
       {(size < 40 || size > 60) && <div className="notice warn">Draft size: standard main decks contain 40–60 cards. {size > 60 ? 'Analysis is unavailable above 60.' : size < hand ? 'Add enough cards for the selected hand size.' : 'Small-deck analysis remains available.'}</div>}
-      {tab === 'assignments' ? <>
+      {tab === 'visual' ? <VisualBuilder key={build.id} deck={deck} onChange={next=>setDeck(()=>next)} onAssign={i=>{setSelected(i);setQuery('');setTab('assignments')}} onImport={()=>setTab('assignments')} onAnalyze={()=>setTab('overview')} onOptimize={()=>setTab('optimization')}/> : tab === 'assignments' ? <>
         <div className="guide-strip"><div><b>1. Import or add cards</b><span>Build your list.</span></div><div><b>2. Assign card properties</b><span>Select a card to edit it.</span></div><div><b>3. Review your deck</b><span>{incomplete ? `${incomplete} included card names need assignments.` : 'Open the overview to see results.'}</span><button onClick={()=>setTab('overview')}>Go to overview →</button></div></div>
         <details className="panel import-panel" open={deck.cards.length === 0 || undefined}><summary>Import or load a deck (new build)</summary><div className="import-body"><label>Paste a quantity-based list or annotated JSON<textarea rows={4} value={text} onChange={e => setText(e.target.value)} placeholder={'2 Droll & Lock Bird\n3 Mulcharmy Fuwalos'}/></label><div className="actions wrap"><button className="primary" disabled={!text.trim()} onClick={() => importText(text)}>Import text</button><label className="file-button">Open TXT / JSON<input type="file" accept=".txt,.json,text/plain,application/json" onChange={importFile}/></label><button onClick={() => { if (validWorkspaceAction()) replace(createDemoDeck(), 'Loaded fictional reference deck. All assignments are synthetic.') }}>Load synthetic demo</button></div></div></details>
         <div className="assignment-grid"><section className="panel list-panel"><div className="section-head"><h2>Deck list <small>{deck.cards.length}</small></h2><input aria-label="Filter cards" placeholder="Filter names…" value={query} onChange={e => setQuery(e.target.value)}/></div><div className="table-scroll"><table><thead><tr><th>Card name</th><th>Qty</th><th>Chance to draw</th><th>Metadata</th></tr></thead><tbody>{deck.cards.map((c,i) => ({c,i})).filter(({c}) => c.name.toLowerCase().includes(query.toLowerCase())).map(({c,i}) => <tr key={i} className={i === selected ? 'selected' : ''}><td><button className="card-name" onClick={() => setSelected(i)}>{c.name || '(Unnamed)'}</button></td><td><NumberSelect label={`Quantity of ${c.name}`} value={c.quantity} options={counts} onChange={v => update(i, { quantity: v ?? 0 })}/></td><td>{fmt(analysis?.cards[i]?.drawProbability, true)}</td><td><span className={`tag ${missingAssignments(c).length ? 'pending' : 'complete'}`}>{missingAssignments(c).length ? 'Incomplete' : 'Assigned'}</span></td></tr>)}</tbody></table>{!deck.cards.length && <p className="empty">Import a deck, load the demo, or add your first card.</p>}</div><form className="add-row" onSubmit={e => { e.preventDefault(); addCard() }}><input aria-label="New card name" placeholder="New card name" value={newName} onChange={e => setNewName(e.target.value)}/><button type="submit" disabled={!newName.trim()}>Add card</button></form></section>
