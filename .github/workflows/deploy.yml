@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "23 11 * * *"
 
 permissions:
   contents: read
@@ -16,6 +18,10 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'schedule' || vars.DECKLAB_PUBLISH_MDM == 'true' || vars.DECKLAB_PUBLISH_ARTWORK == 'true'
+    env:
+      DECKLAB_PUBLISH_MDM: ${{ vars.DECKLAB_PUBLISH_MDM }}
+      DECKLAB_PUBLISH_ARTWORK: ${{ vars.DECKLAB_PUBLISH_ARTWORK }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source code
@@ -33,8 +39,41 @@ jobs:
         run: npm run lint
       - name: Configure GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Restore card catalog cache
+        uses: actions/cache@v5
+        with:
+          path: public/card-library.local.json
+          key: decklab-master-duel-catalog-v2-${{ github.run_id }}
+          restore-keys: decklab-master-duel-catalog-v2-
+      - name: Prepare Master Duel card catalog
+        run: node scripts/fetch-card-library.mjs --refresh
+      # Enable each repository variable ONLY after confirming publication and automated access rights.
+      - name: Restore approved competitive cache
+        if: vars.DECKLAB_PUBLISH_MDM == 'true'
+        uses: actions/cache@v5
+        with:
+          path: .decklab-local/mdm-feed.json
+          key: decklab-mdm-v1-${{ github.run_id }}
+          restore-keys: decklab-mdm-v1-
+      - name: Refresh approved competitive data
+        if: vars.DECKLAB_PUBLISH_MDM == 'true'
+        run: node scripts/sync-mdm.mjs 100 5
+      - name: Restore approved artwork cache
+        if: vars.DECKLAB_PUBLISH_ARTWORK == 'true'
+        uses: actions/cache@v5
+        with:
+          path: public/card-art.local
+          key: decklab-art-v1-${{ github.run_id }}
+          restore-keys: decklab-art-v1-
+      - name: Cache approved artwork (bounded batch)
+        if: vars.DECKLAB_PUBLISH_ARTWORK == 'true'
+        run: node scripts/prefetch-artwork.mjs --competitive --max-new=250
       - name: Build production website
         run: npm run build -- --base=/decklab/
+      - name: Verify catalog is included in the deployment
+        run: cmp public/card-library.local.json dist/card-library.local.json
+      - name: Stage authorized static assets and remove private caches
+        run: node scripts/prepare-static-data.mjs --public
       - name: Upload production website
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

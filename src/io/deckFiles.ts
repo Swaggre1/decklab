@@ -1,5 +1,8 @@
 import { createCard, createDeck, deckSize, parseDeck, validateDeck } from '../model/deck'
 import type { Deck } from '../model/deck'
+import type { LibraryCard } from '../library/catalog'
+import { createImportResolver } from '../library/importNames'
+import { extraDeckEligible, mainDeckEligible } from '../library/deckBridge'
 
 export interface DeckImport {
   deck: Deck
@@ -14,15 +17,17 @@ function sizeWarnings(deck: Deck): string[] {
     : []
 }
 
-/** Import Main and Extra Deck counts. Every card line must have an explicit quantity. */
-export function importDeckText(text: string, name = 'Imported deck'): DeckImport {
+/** With a catalog, resolve names and route known cards by type. Without one, retain explicit named quantities for legacy exchange. */
+export function importDeckText(text: string, name = 'Imported deck', library: readonly LibraryCard[] = []): DeckImport {
   const clean = text.replace(/^\uFEFF/, '').trim()
   if (!clean) throw new Error('Deck file is empty')
-  if (clean.startsWith('{') || clean.startsWith('[')) {
+  if (clean.startsWith('{') || (clean.startsWith('[') && !/^\[(?:main|extra|side)(?:\s+deck)?(?:\s*[:–-]?\s*\(?\d+\)?)?\]/i.test(clean))) {
     const deck = parseDeck(clean)
     return { deck, format: 'annotated-json', warnings: sizeWarnings(deck) }
   }
-  const deck = createDeck(name.trim())
+  const deck = createDeck(name.trim() || 'Imported deck')
+  const resolve = library.length ? createImportResolver(library) : null
+  let moved = 0
   const warnings: string[] = []
   const seen = new Map<string, number>()
   const errors: string[] = []
@@ -33,25 +38,37 @@ export function importDeckText(text: string, name = 'Imported deck'): DeckImport
     const line = raw.trim()
     if (!line) continue
     const header = line.replace(/^#+\s*/, '').replace(/^\[|\]$/g, '').replace(/:\s*$/, '').trim()
-      .match(/^(main|extra|side)(?:\s+deck)?(?:\s*\(\d+\))?$/i)
+      .match(/^(main|extra|side)(?:\s+deck)?(?:\s*[:–-]?\s*\(?\d+\)?)?$/i)
     if (header) { section = header[1].toLowerCase() as 'main' | 'extra' | 'side'; continue }
-    if (/^#(?:main|extra|side)\b/i.test(line) || /^!side$/i.test(line)) {
+    if (/^!side$/i.test(line)) { section='side'; continue }
+    if (/^#(?:main|extra|side)\b/i.test(line)) {
       errors.push(`Line ${index + 1}: unsupported deck format; use names and quantities, not card IDs`)
       continue
     }
     if (line.startsWith('#') || line.startsWith('//')) continue
     if (section === 'side') { skipped++; continue }
     // Accept 3 Card, 3x Card, 3 x Card, Card x3, Card × 3.
-    const prefix = line.match(/^(\d+)\s*[x×]\s+(.+)$/i) ?? line.match(/^(\d+)\s+(.+)$/)
-    const suffix = line.match(/^(.+?)\s+[x×]\s*(\d+)$/i)
-    const quantity = Number(prefix?.[1] ?? suffix?.[2])
-    const cardName = (prefix?.[2] ?? suffix?.[1] ?? '').trim()
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 3 || !cardName || /^\d+$/.test(cardName)) {
+    const exactName = resolve && library.some(c=>c.name.trim().toLowerCase()===line.toLowerCase())
+    const prefix = exactName ? null : line.match(/^(\d+)\s*[x×]\s*(.+)$/i) ?? line.match(/^(\d+)\s+(.+)$/)
+    const suffix = exactName ? null : line.match(/^(.+?)\s+[x×]\s*(\d+)$/i)
+    const quantity = Number(prefix?.[1] ?? suffix?.[2] ?? (resolve ? 1 : NaN))
+    let cardName = (prefix?.[2] ?? suffix?.[1] ?? (resolve ? line : '')).trim()
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 3 || !cardName || (!resolve && /^\d+$/.test(cardName))) {
       errors.push(`Line ${index + 1}: expected 1–3 copies and a card name: ${line}`)
       continue
     }
+    let actualSection = section
+    if (resolve) {
+      try {
+        const record = resolve(cardName)
+        if (!mainDeckEligible(record) && !extraDeckEligible(record)) throw Error(`${record.name} cannot be put in a deck.`)
+        cardName = record.name
+        actualSection = extraDeckEligible(record) ? 'extra' : 'main'
+        if (actualSection !== section) moved += quantity
+      } catch (error) { errors.push(`Line ${index + 1}: ${error instanceof Error ? error.message : String(error)}`); continue }
+    }
     const key = cardName.toLowerCase()
-    if (section === 'extra') {
+    if (actualSection === 'extra') {
       const extra = deck.extraDeck ?? (deck.extraDeck = [])
       const prior = extraSeen.get(key)
       if (prior === undefined) { extraSeen.set(key, extra.length); extra.push({name: cardName, quantity}) }
@@ -71,7 +88,9 @@ export function importDeckText(text: string, name = 'Imported deck'): DeckImport
   }
   if (!deck.cards.length) errors.push('No main-deck card names found')
   errors.push(...validateDeck(deck))
+  if (resolve && deckSize(deck)>60) errors.push(`Main Deck contains ${deckSize(deck)} cards after routing; maximum is 60.`)
   if (errors.length) throw new Error(errors.join('\n'))
+  if (moved) warnings.push(`Corrected deck zone for ${moved} card copies using the catalog.`)
   if (skipped) warnings.push(`Ignored ${skipped} line(s) in Side Deck section; only the Main Deck is analyzed.`)
   return { deck, format: 'plain-text', warnings: [...warnings, ...sizeWarnings(deck)] }
 }

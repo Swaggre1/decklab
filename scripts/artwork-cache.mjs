@@ -15,14 +15,14 @@ export async function cacheArtwork(ids, { root = defaultRoot, fetchImage = fetch
   let downloaded = 0, reused = 0
   for (const [index,id] of unique.entries()) {
     const file = join(folder, `${id}.jpg`), temp = `${file}.tmp`
-    try { if ((await stat(file)).size > 3) { reused++; continue } } catch (e) { if (e.code !== 'ENOENT') throw e }
+    try { if ((await stat(file)).size > 3) { const existing=await readFile(file); if(existing[0]===255&&existing[1]===216&&existing[existing.length-2]===255&&existing[existing.length-1]===217){reused++;continue} await rm(file,{force:true}) } } catch (e) { if (e.code !== 'ENOENT') throw e }
     let stop = false
     try {
       const response = await fetchImage(`https://images.ygoprodeck.com/images/cards_small/${id}.jpg`, { signal: AbortSignal.timeout(30000), redirect: 'error' })
       if (response.status === 429 || response.status === 403) stop = true
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.length < 4 || bytes.length > 2_000_000 || bytes[0] !== 255 || bytes[1] !== 216) throw new Error('Invalid JPEG')
+      if (bytes.length < 4 || bytes.length > 2_000_000 || bytes[0] !== 255 || bytes[1] !== 216 || bytes[bytes.length-2] !== 255 || bytes[bytes.length-1] !== 217) throw new Error('Invalid JPEG')
       await writeFile(temp, bytes); await rename(temp, file); downloaded++
     } catch (e) { failed.push({ id, reason: String(e.message ?? e) }) }
     finally { await rm(temp, { force: true }) }

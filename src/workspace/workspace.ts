@@ -1,5 +1,7 @@
 import { createDeck, validateDeck } from '../model/deck'
 import type { Deck } from '../model/deck'
+import { validProject, validReferences } from '../competitive/model'
+import type { Project, ReferenceDeck } from '../competitive/model'
 
 export const STORAGE_KEY = 'decklab.workspace.v1'
 export interface Build {
@@ -7,6 +9,7 @@ export interface Build {
   deck: Deck
   original: Deck | null
   baseline: Deck | null
+  project?: Project
 }
 export interface Workspace {
   workspaceVersion: 1
@@ -17,6 +20,7 @@ export interface Workspace {
   hand: 5 | 6
   /** Optional reusable package snapshots; included in workspace backups. */
   packages?: Deck[]
+  research?: ReferenceDeck[]
 }
 export type StoragePort = Pick<Storage, 'getItem' | 'setItem'>
 export type LoadResult = { workspace: Workspace; problem: string | null }
@@ -49,7 +53,7 @@ export function selectBuild(w: Workspace, buildId: number): Workspace {
 }
 export function deleteActive(w: Workspace): Workspace {
   const builds = w.builds.filter(b => b.id !== w.activeId)
-  if (!builds.length) return updateActive(w, { deck: createDeck(), original: null, baseline: null })
+  if (!builds.length) return updateActive(w, { deck: createDeck(), original: null, baseline: null, project: undefined })
   return { ...w, builds, activeId: builds[0].id }
 }
 export function captureBaseline(w: Workspace): Workspace {
@@ -72,11 +76,13 @@ export function validateWorkspace(value: unknown): string[] {
     if (ids.has(build.id)) errors.push('Duplicate build ID')
     ids.add(build.id)
     if (typeof value.nextId === 'number' && build.id >= value.nextId) errors.push('Build ID exceeds allocator')
+    if (build.project !== undefined && !validProject(build.project)) errors.push(`Build ${i+1}: invalid journal`)
     for (const field of ['deck','original','baseline'] as const) {
       if (field !== 'deck' && build[field] === null) continue
       errors.push(...validateDeck(build[field]).map(e => `Build ${i+1} ${field}: ${e}`))
     }
   }
+  if (value.research !== undefined && !validReferences(value.research)) errors.push('Invalid research library')
   if (value.packages !== undefined) {
     if (!Array.isArray(value.packages)) errors.push('Packages must be an array')
     else {

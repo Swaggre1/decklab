@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { importAnyDeck } from './importAnyDeck'
+import { createCard, createDeck, deckSize, extraDeckSize } from '../model/deck'
+import { indexLibrary } from '../library/deckBridge'
+import { repairZones, auditZones } from '../library/repairDeck'
+import { selectNames } from '../library/selection'
+import { searchLibrary } from '../library/catalog'
+import type { LibraryCard } from '../library/catalog'
+const card=(name:string,id:number,type='Effect Monster'):LibraryCard=>({id,name,type,description:'',frame:'',race:'',attribute:'',archetype:'',level:null,link:null,atk:null,def:null})
+const cards=[card('Droll & Lock Bird',1),card('Droll Bird',2),card('Lock Bird',3),card('Example Link',4,'Link Monster'),card('Example Fusion',5,'Fusion Monster'),card('Example Ritual',6,'Ritual Monster'),card('Example Synchro',7,'Synchro Monster'),card('Example Xyz',8,'XYZ Monster'),card('Example Xyz Pendulum',9,'XYZ Pendulum Effect Monster'),card('Example Token',10,'Token'),...Array.from({length:19},(_,i)=>card(`Main ${i+1}`,100+i))]
+describe('catalog-aware deck import and editor regression',()=>{
+ it('routes a flat 75-copy list to 60 main and 15 extra',()=>{const names=[...cards.slice(10),cards[0],cards[3],cards[4],cards[6],cards[7],cards[8]];const text=names.map(c=>`3 ${c.name}`).join('\n');const r=importAnyDeck(text,'Test',cards);expect(deckSize(r.deck)).toBe(60);expect(extraDeckSize(r.deck)).toBe(15);expect(r.deck.cards.length).toBe(20);expect(r.warnings.join(' ')).toContain('15 card copies')})
+ it('resolves Droll exactly once, preserves distinct explicit card names and merges aliases',()=>{const r=importAnyDeck('2 droll\n1 Droll & Lock Bird\n1 Droll Bird\n1 Lock Bird','Test',cards);expect(r.deck.cards.map(c=>[c.name,c.quantity])).toEqual([['Droll & Lock Bird',3],['Droll Bird',1],['Lock Bird',1]])})
+ it('prioritizes exact identity and known aliases in card searches',()=>{expect(searchLibrary([...cards].reverse(),{query:'droll'})[0].name).toBe('Droll & Lock Bird');expect(searchLibrary(cards,{query:'Droll Bird'})[0].name).toBe('Droll Bird');expect(searchLibrary(cards,{query:'2'})[0].name).toBe('Droll Bird')})
+ it('refuses unresolved shorthand instead of adding every match',()=>{expect(()=>importAnyDeck('1 Bird','Test',cards)).toThrow(/full name/);expect(()=>importAnyDeck('1 Droll\n1 nonexistent','Test',cards)).toThrow(/Unknown card/);expect(()=>importAnyDeck('1 Droll',undefined,[])).toThrow(/catalog/);expect(()=>importAnyDeck('2 Droll\n2 Droll & Lock Bird','Test',cards)).toThrow(/more than 3/)})
+ it('handles bracket headings, counts, no quantity, no-space x and wrong zones',()=>{const r=importAnyDeck('[Main Deck]\n2xDroll\nExample Ritual\n1 Example Fusion\nExtra Deck: 2\nExample Synchro x 1\n1 Main 1\nSide Deck (1)\n1 Main 2','Test',cards);expect(deckSize(r.deck)).toBe(4);expect(extraDeckSize(r.deck)).toBe(2);expect(r.warnings.join(' ')).toContain('Side Deck')})
+ it('rejects tokens and oversized Extra Deck rather than dropping cards',()=>{expect(()=>importAnyDeck('1 Example Token\n1 Droll','Test',cards)).toThrow(/cannot/);expect(()=>importAnyDeck('1 Droll\n3 Example Fusion\n3 Example Link\n3 Example Synchro\n3 Example Xyz\n3 Example Xyz Pendulum\n1 Example Link','Test',cards)).toThrow()})
+ it('supports YDK and YDKE through the primary importer',()=>{const r=importAnyDeck('#main\n1\n1\n#extra\n4\n!side','Test',cards);expect(r.format).toBe('YDK');expect(deckSize(r.deck)).toBe(2);expect(extraDeckSize(r.deck)).toBe(1);const bytes=new Uint8Array(4);new DataView(bytes.buffer).setUint32(0,1,true);const code='ydke://'+btoa(String.fromCharCode(...bytes))+'!!!';expect(deckSize(importAnyDeck(code,'Test',cards).deck)).toBe(1)})
+ it('leaves annotated metadata lossless',()=>{const d={...createDeck(),cards:[{...createCard('Droll & Lock Bird',2),firstCopyUtility:4.5},createCard('Missing candidate',0)]};expect(importAnyDeck(JSON.stringify(d),'Test',cards).deck).toEqual(d)})
+ it('repairs already-imported zones without mutating the original, retaining metadata',()=>{const d={...createDeck(),cards:[createCard('Droll & Lock Bird',3),{...createCard('Example Link',1),reasoning:'keep'}],extraDeck:[{name:'Example Ritual',quantity:1}]};const index=indexLibrary(cards);expect(auditZones(d,index).count).toBe(2);const repaired=repairZones(d,index);expect(deckSize(repaired)).toBe(4);expect(extraDeckSize(repaired)).toBe(1);expect(repaired.cards[1].reasoning).toBe('keep');expect(repaired.cards[1].quantity).toBe(0);expect(deckSize(d)).toBe(4);expect(d.extraDeck[0].name).toBe('Example Ritual')})
+ it('replaces normal selection, toggles multi selection, handles ranges, drops removed names',()=>{const order=['A','B','C','D'];expect(selectNames(['A','B'],order,'C',null,false,false)).toEqual(['C']);expect(selectNames(['A','B','Missing'],order,'C','A',true,true)).toEqual(['A','B','C']);expect(selectNames(['A','B'],order,'A','B',false,true)).toEqual(['B']);expect(selectNames(['Missing'],order,'D',null,false,true)).toEqual(['D'])})
+})
+
+describe('additional named-list edge cases',()=>{
+ it('imports uncounted names starting with a number',()=>{const lib=[...cards,card('7 Colored Fish',999)];expect(importAnyDeck('7 Colored Fish\n2 droll',undefined,lib).deck.cards.map(c=>[c.name,c.quantity])).toEqual([['7 Colored Fish',1],['Droll & Lock Bird',2]])})
+ it('recognizes bracketed headings with counts',()=>{const d=importAnyDeck('[Main Deck: 2]\n2 droll\n[Extra Deck 1]\n1 Example Link',undefined,cards).deck;expect(deckSize(d)).toBe(2);expect(extraDeckSize(d)).toBe(1)})
+ it('does not import a bracketed named list before the catalog loads',()=>{expect(()=>importAnyDeck('[Main Deck]\n1 Droll',undefined,[])).toThrow(/catalog/i)})
+})

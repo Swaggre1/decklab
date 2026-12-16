@@ -2,7 +2,8 @@ export interface RouteCondition { card: string; minHand: number; maxHand: number
 export interface StarterRoute { name: string; conditions: RouteCondition[] }
 export interface MatchupWeight { card: string; first: number; extra: number }
 export interface MatchupProfile { name: string; weights: MatchupWeight[] }
-export interface Strategy { routes: StarterRoute[]; profiles: MatchupProfile[] }
+export interface GroupedStarter { name: string; slots: string[][] }
+export interface Strategy { routes: StarterRoute[]; profiles: MatchupProfile[]; groupedStarters?: GroupedStarter[] }
 export const emptyStrategy = (): Strategy => ({routes:[],profiles:[]})
 export const cardKey = (name:string) => name.trim().toLowerCase()
 const record = (v:unknown):v is Record<string,unknown> => typeof v==='object'&&v!==null&&!Array.isArray(v)
@@ -38,6 +39,10 @@ export function validateStrategy(v:unknown):string[] {
         if(cards.has(cardKey(w.card)))errors.push('Duplicate matchup card');cards.add(cardKey(w.card))
       }
     }
+  }
+  if(v.groupedStarters!==undefined){
+    if(!Array.isArray(v.groupedStarters)||v.groupedStarters.length>6)errors.push('Use at most six grouped starters')
+    else {const names=new Set<string>();for(const r of v.groupedStarters){if(!record(r)||!name(r.name)||!Array.isArray(r.slots)||r.slots.length<1||r.slots.length>4||r.slots.some(s=>!Array.isArray(s)||s.length<1||s.length>60||!s.every(name)||new Set(s.map(cardKey)).size!==s.length)){errors.push('Invalid grouped starter');continue}if(names.has(cardKey(r.name)))errors.push('Duplicate grouped starter name');names.add(cardKey(r.name))}}
   }
   return errors
 }

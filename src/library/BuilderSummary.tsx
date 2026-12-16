@@ -1,12 +1,12 @@
+import { useMemo } from 'react'
+import { groupedAccess, weightedPreview } from '../analysis/handLab'
+import { LiveRoleMetrics } from '../analysis/RoleStudio'
 import type { analyzeDeck } from '../math/analysis'
-
+import type { Deck } from '../model/deck'
+import { COMMON_DISRUPTION, groupAccess, copies } from '../analysis/practical'
 type Analysis = ReturnType<typeof analyzeDeck>
-export function BuilderSummary({analysis, hand, incomplete, onAnalyze, onAssignments}: {analysis: Analysis | null; hand: 5 | 6; incomplete: number; onAnalyze: () => void; onAssignments: () => void}) {
-  const metrics = [
-    {label:'Open a starter', metric:analysis?.independentStarterAccess, pct:true},
-    {label:'Open a hand trap', metric:analysis?.handTrapAccess, pct:true},
-    {label:'Keep required targets', metric:analysis?.combinedGarnetAvailability, pct:true},
-    {label:'Turn-zero disruption value', metric:analysis?.turnZeroNonEngineUtility, pct:false},
-  ]
-  return <section className="panel builder-summary" aria-label="Live deck analysis"><div className="builder-summary-title"><div><h2>Live deck analysis</h2><small>{hand}-card hand · disruption always uses five cards</small></div><button onClick={onAnalyze}>Full analysis →</button></div><div className="builder-summary-grid">{metrics.map(({label,metric,pct})=><div key={label}><span>{label}</span><strong>{metric?.value==null?'—':pct?`${(metric.value*100).toFixed(1)}%`:metric.value.toFixed(2)}</strong><small>{!analysis?'Not available for this deck':metric?.value==null?'Assignments needed':pct?'Exact probability':'Expected weighted value'}</small></div>)}</div>{incomplete>0&&<div className="builder-summary-note"><span>{incomplete} card names have incomplete assignments. Unknown values are not treated as zero.</span><button onClick={onAssignments}>Review assignments</button></div>}</section>
+export function BuilderSummary({deck,baseline,analysis,hand,incomplete,onAnalyze,onAssignments}:{deck:Deck;baseline:Deck|null;analysis:Analysis|null;hand:5|6;incomplete:number;onAnalyze:()=>void;onAssignments:()=>void}){
+ const grouped=useMemo(()=>groupedAccess(deck,hand),[deck,hand]),prior=useMemo(()=>baseline?groupedAccess(baseline,hand,deck):null,[baseline,deck,hand]),weights=weightedPreview(deck,hand)
+ const count=copies(deck,COMMON_DISRUPTION),metrics=[{label:'Common disruption copies',value:String(count),detail:'Named reactive-card group'},{label:'Open 1+ disruption',value:analysis?`${(100*groupAccess(deck,COMMON_DISRUPTION,5)).toFixed(1)}%`:'—',detail:'First five cards'},{label:'Open 2+ disruption',value:analysis?`${(100*groupAccess(deck,COMMON_DISRUPTION,5,2)).toFixed(1)}%`:'—',detail:'First five cards'}, {label:'Open a tagged starter',value:analysis?.independentStarterAccess.value!=null?`${(100*analysis.independentStarterAccess.value).toFixed(1)}%`:'—',detail:analysis?.independentStarterAccess.value!=null?`${hand} cards`: 'Optional starter assignments'}]
+ return <section className="panel builder-summary" aria-label="Live deck analysis"><div className="builder-summary-title"><div><h2>Live deck analysis</h2><small>Exact draw odds · no weights required</small></div><button onClick={onAnalyze}>Full analysis →</button></div><LiveRoleMetrics deck={deck} baseline={baseline} hand={hand}/><div className="dl26-row" style={{marginTop:8}}><span>Defined starter access</span><b>{grouped&&!grouped.limited?`${(grouped.any*100).toFixed(1)}%`:'—'}</b>{grouped&&!grouped.limited&&prior&&!prior.limited&&<small>{((grouped.any-prior.any)*100).toFixed(1)} pp vs baseline</small>}{weights&&weights.utilityCoverage>0&&<small>Expected assigned engine / non-engine points: {weights.engine.toFixed(2)} / {weights.nonEngine.toFixed(2)} · {weights.utilityCoverage}/{weights.n} rated</small>}</div><div className="builder-summary-grid">{metrics.map(m=><div key={m.label}><span>{m.label}</span><strong>{m.value}</strong><small>{m.detail}</small></div>)}</div>{incomplete>0&&<div className="builder-summary-note"><span>Advanced assigned-card metrics are optional.</span><button onClick={onAssignments}>Assignments</button></div>}</section>
 }

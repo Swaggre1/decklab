@@ -1,3 +1,4 @@
+import { importNameKey, knownAlias } from './importNames'
 /** Provider facts only. No strategic assignments are inferred. */
 export interface LibraryCard {
   id: number
@@ -30,7 +31,13 @@ export function parseLibrary(value: unknown): LibrarySnapshot {
 }
 export function searchLibrary(cards: readonly LibraryCard[], filters: LibraryFilters = {}): LibraryCard[] {
   const query = (filters.query ?? '').trim().toLowerCase()
-  return cards.filter(card => (!filters.type || card.type === filters.type) && (!filters.attribute || card.attribute === filters.attribute) && (filters.level === undefined || card.level === filters.level) && (!query || card.name.toLowerCase().includes(query) || String(card.id) === query || (filters.effectText && card.description.toLowerCase().includes(query)) || card.archetype.toLowerCase().includes(query)))
+  const alias = knownAlias(query)
+  const exactKey = importNameKey(query)
+  const aliasKey = alias ? importNameKey(alias) : ''
+  const matches = cards.filter(card => (!filters.type || card.type === filters.type) && (!filters.attribute || card.attribute === filters.attribute) && (filters.level === undefined || card.level === filters.level) && (!query || card.name.toLowerCase().includes(query) || String(card.id) === query || (filters.effectText && card.description.toLowerCase().includes(query)) || card.archetype.toLowerCase().includes(query) || (!!aliasKey && importNameKey(card.name)===aliasKey)))
+  if (!query) return matches
+  const score=(c:LibraryCard)=>{const name=importNameKey(c.name);return name===exactKey||String(c.id)===query?0:aliasKey&&name===aliasKey?1:name.startsWith(exactKey)?2:name.includes(exactKey)?3:4}
+  return matches.sort((a,b)=>score(a)-score(b)||a.name.localeCompare(b.name))
 }
 export function matchCardName(cards: readonly LibraryCard[], name: string): LibraryCard | null {
   const matches = cards.filter(card => card.name.trim().toLowerCase() === name.trim().toLowerCase())
